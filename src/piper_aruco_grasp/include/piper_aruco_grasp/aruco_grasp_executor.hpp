@@ -90,6 +90,7 @@ private:
     std::vector<double> workspace_min;
     std::vector<double> workspace_max;
     std::vector<double> table_size;
+    std::vector<double> home_pose;
     double table_height {0.0};
     double table_thickness {0.04};
     double depth_min {0.05};
@@ -98,6 +99,8 @@ private:
     double grasp_surface_offset_m {0.01};
     double lift_distance_m {0.08};
     double release_after_lift_delay_s {3.0};
+    bool require_gripper_open_feedback {false};
+    bool require_gripper_release_feedback {false};
     double gripper_open_width_m {0.07};
     double gripper_close_width_m {0.0};
     double gripper_force_n {1.5};
@@ -189,6 +192,7 @@ private:
     const Eigen::Isometry3d & target_pose,
     std::string * failure_reason);
   bool control_gripper(double width_m, double force_n, std::string * failure_reason);
+  bool return_home(std::string * failure_reason);
   void update_table_collision_object();
 
   visualization_msgs::msg::MarkerArray build_debug_markers(

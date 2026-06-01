@@ -175,6 +175,7 @@ void ArucoGraspExecutor::declare_and_load_parameters()
   this->declare_parameter("workspace_min", std::vector<double>{0.10, -0.25, 0.00});
   this->declare_parameter("workspace_max", std::vector<double>{0.60, 0.25, 0.40});
   this->declare_parameter("table_size", std::vector<double>{0.8, 0.8, 0.04});
+  this->declare_parameter("home_pose", std::vector<double>());
   this->declare_parameter("table_height", 0.0);
   this->declare_parameter("depth_min", params_.depth_min);
   this->declare_parameter("depth_max", params_.depth_max);
@@ -183,6 +184,10 @@ void ArucoGraspExecutor::declare_and_load_parameters()
   this->declare_parameter("lift_distance_m", params_.lift_distance_m);
   this->declare_parameter(
     "release_after_lift_delay_s", params_.release_after_lift_delay_s);
+  this->declare_parameter(
+    "require_gripper_open_feedback", params_.require_gripper_open_feedback);
+  this->declare_parameter(
+    "require_gripper_release_feedback", params_.require_gripper_release_feedback);
   this->declare_parameter("gripper_open_width_m", params_.gripper_open_width_m);
   this->declare_parameter("gripper_close_width_m", params_.gripper_close_width_m);
   this->declare_parameter("gripper_force_n", params_.gripper_force_n);
@@ -219,6 +224,7 @@ void ArucoGraspExecutor::declare_and_load_parameters()
   params_.workspace_min = this->get_parameter("workspace_min").as_double_array();
   params_.workspace_max = this->get_parameter("workspace_max").as_double_array();
   params_.table_size = this->get_parameter("table_size").as_double_array();
+  params_.home_pose = this->get_parameter("home_pose").as_double_array();
   params_.table_height = this->get_parameter("table_height").as_double();
   params_.depth_min = this->get_parameter("depth_min").as_double();
   params_.depth_max = this->get_parameter("depth_max").as_double();
@@ -227,6 +233,10 @@ void ArucoGraspExecutor::declare_and_load_parameters()
   params_.lift_distance_m = this->get_parameter("lift_distance_m").as_double();
   params_.release_after_lift_delay_s =
     this->get_parameter("release_after_lift_delay_s").as_double();
+  params_.require_gripper_open_feedback =
+    this->get_parameter("require_gripper_open_feedback").as_bool();
+  params_.require_gripper_release_feedback =
+    this->get_parameter("require_gripper_release_feedback").as_bool();
   params_.gripper_open_width_m = this->get_parameter("gripper_open_width_m").as_double();
   params_.gripper_close_width_m = this->get_parameter("gripper_close_width_m").as_double();
   params_.gripper_force_n = this->get_parameter("gripper_force_n").as_double();
@@ -275,6 +285,9 @@ void ArucoGraspExecutor::validate_parameters() const
   }
   if (params_.table_size.size() != 3) {
     throw std::runtime_error("table_size 必须有 3 个元素");
+  }
+  if (params_.home_pose.size() != 6) {
+    throw std::runtime_error("home_pose 必须为 [x,y,z,roll,pitch,yaw]");
   }
 }
 
@@ -348,7 +361,6 @@ void ArucoGraspExecutor::setup_ros_interfaces()
       std::placeholders::_1, std::placeholders::_2),
     rmw_qos_profile_services_default,
     service_callback_group_);
-
   debug_detection_timer_ = create_wall_timer(
     std::chrono::milliseconds(200),
     std::bind(&ArucoGraspExecutor::debug_detection_timer_callback, this),
@@ -473,8 +485,14 @@ void ArucoGraspExecutor::grab_nearest(
   }
 
   if (!control_gripper(params_.gripper_open_width_m, params_.gripper_force_n, &failure_reason)) {
-    response->message = "failed to open gripper: " + failure_reason;
-    return;
+    RCLCPP_WARN(
+      get_logger(),
+      "抓取前张开夹爪反馈未达标: %s",
+      failure_reason.c_str());
+    if (params_.require_gripper_open_feedback) {
+      response->message = "failed to open gripper: " + failure_reason;
+      return;
+    }
   }
   rclcpp::sleep_for(std::chrono::milliseconds(500));
 
@@ -1037,9 +1055,18 @@ bool ArucoGraspExecutor::execute_grasp_sequence(
   rclcpp::sleep_for(release_delay);
   std::string release_failure;
   if (!control_gripper(params_.gripper_open_width_m, params_.gripper_force_n, &release_failure)) {
-    if (failure_reason) {
-      *failure_reason = "failed to release gripper after lift: " + release_failure;
+    RCLCPP_WARN(
+      get_logger(),
+      "抬起后张开夹爪反馈未达标: %s",
+      release_failure.c_str());
+    if (params_.require_gripper_release_feedback) {
+      if (failure_reason) {
+        *failure_reason = "failed to release gripper after lift: " + release_failure;
+      }
+      return false;
     }
+  }
+  if (!return_home(failure_reason)) {
     return false;
   }
   return true;
@@ -1333,6 +1360,19 @@ bool ArucoGraspExecutor::control_gripper(
     } else {
       *failure_reason = "no gripper status feedback received";
     }
+  }
+  return false;
+}
+
+bool ArucoGraspExecutor::return_home(std::string * failure_reason)
+{
+  std::string plan_failure;
+  if (plan_and_execute_pose(pose_from_xyzrpy(params_.home_pose), &plan_failure)) {
+    RCLCPP_INFO(get_logger(), "已回到 YAML home_pose 待机位");
+    return true;
+  }
+  if (failure_reason) {
+    *failure_reason = "failed to return home_pose: " + plan_failure;
   }
   return false;
 }
