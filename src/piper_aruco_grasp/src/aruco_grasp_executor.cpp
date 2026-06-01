@@ -1047,8 +1047,71 @@ bool ArucoGraspExecutor::execute_grasp_sequence(
     return false;
   }
   rclcpp::sleep_for(std::chrono::milliseconds(400));
-  if (!execute_cartesian_segment(active_pose_result.lift_pose, failure_reason)) {
-    return false;
+
+  const auto release_after_lift_failure =
+    [this](const std::string & lift_failure, std::string * failure_reason) {
+      std::string release_failure;
+      if (!control_gripper(params_.gripper_open_width_m, params_.gripper_force_n, &release_failure)) {
+        RCLCPP_WARN(
+          get_logger(),
+          "抬起失败后尝试张开夹爪，但反馈未达标: %s",
+          release_failure.c_str());
+      }
+      if (failure_reason) {
+        *failure_reason = lift_failure + " | gripper release attempted after lift failure";
+      }
+      return false;
+    };
+
+  std::string lift_failure;
+  if (!execute_cartesian_segment(active_pose_result.lift_pose, &lift_failure)) {
+    RCLCPP_WARN(
+      get_logger(),
+      "夹爪已闭合，但 Cartesian 抬起失败，尝试普通 MoveIt 规划抬起: %s",
+      lift_failure.c_str());
+    std::string planned_lift_failure;
+    if (!plan_and_execute_pose(active_pose_result.lift_pose, &planned_lift_failure)) {
+      const std::string target_lift_failure =
+        "lift failed after gripper closed: cartesian=" + lift_failure +
+        " | planned=" + planned_lift_failure;
+      const auto current_tcp_pose = get_current_tcp_pose();
+      if (!current_tcp_pose) {
+        return release_after_lift_failure(
+          target_lift_failure + " | current tcp pose unavailable",
+          failure_reason);
+      }
+
+      Eigen::Isometry3d current_orientation_lift_pose = *current_tcp_pose;
+      current_orientation_lift_pose.translation().z() += params_.lift_distance_m;
+
+      std::string current_cartesian_lift_failure;
+      if (execute_cartesian_segment(current_orientation_lift_pose, &current_cartesian_lift_failure)) {
+        RCLCPP_WARN(
+          get_logger(),
+          "目标姿态抬起失败后，已保持当前 TCP 姿态完成垂直抬起。");
+      } else {
+        RCLCPP_WARN(
+          get_logger(),
+          "保持当前 TCP 姿态 Cartesian 抬起失败，尝试普通 MoveIt 规划: %s",
+          current_cartesian_lift_failure.c_str());
+        std::string current_planned_lift_failure;
+        if (!plan_and_execute_pose(current_orientation_lift_pose, &current_planned_lift_failure)) {
+          const std::string combined_failure =
+            "lift failed after gripper closed: cartesian=" + lift_failure +
+            " | planned=" + planned_lift_failure +
+            " | current_orientation_cartesian=" + current_cartesian_lift_failure +
+            " | current_orientation_planned=" + current_planned_lift_failure;
+          return release_after_lift_failure(combined_failure, failure_reason);
+        }
+        RCLCPP_WARN(
+          get_logger(),
+          "目标姿态抬起失败后，已保持当前 TCP 姿态通过普通 MoveIt 规划完成抬起。");
+      }
+    } else {
+      RCLCPP_WARN(
+        get_logger(),
+        "Cartesian 抬起失败后，已通过普通 MoveIt 规划完成抬起。");
+    }
   }
   const auto release_delay = std::chrono::duration_cast<std::chrono::nanoseconds>(
     std::chrono::duration<double>(std::max(0.0, params_.release_after_lift_delay_s)));
@@ -1255,7 +1318,9 @@ bool ArucoGraspExecutor::execute_cartesian_segment(
     waypoints, 0.005, 0.0, trajectory, true);
   if (fraction < 0.99) {
     if (failure_reason) {
-      *failure_reason = "cartesian path fraction too low";
+      std::ostringstream stream;
+      stream << "cartesian path fraction too low: " << fraction;
+      *failure_reason = stream.str();
     }
     return false;
   }
