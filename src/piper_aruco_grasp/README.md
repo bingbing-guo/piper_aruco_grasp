@@ -5,14 +5,14 @@
 `piper_aruco_grasp` 是面向 AgileX Piper 机械臂的一版 ArUco 垂直抓取节点。
 当前实现按以下链路工作：
 
-`固定观察位 -> ArUco 检测 -> 对齐深度拟合码面平面 -> 生成垂直抓取位姿 -> MoveIt 到预抓取 -> 笛卡尔直线贴近 -> 夹爪闭合 -> 笛卡尔抬起`
+`固定观察位 -> ArUco 检测 -> 对齐深度拟合码面平面 -> 生成垂直抓取位姿 -> MoveIt 到预抓取 -> 笛卡尔直线贴近 -> 夹爪闭合 -> 笛卡尔抬起 -> 延时张开`
 
 ## 1. 当前实现边界
 
 - 仅支持单字典 `DICT_4X4_50`
 - 只面向桌面单目标
 - 码面应朝上或近似朝上
-- 默认抓取后只抬起保持，不做放置
+- 默认抓取后抬起，延时后张开夹爪，不做放置点规划
 - 默认使用名义 TCP `tcp_offset=[0.0, 0.0, 0.1358, 0.0, 0.0, 0.0]`
 - 默认将 `handeye_config.json` 解释为零 TCP 偏移下的 `link6 -> camera_color_optical_frame`
 
@@ -96,6 +96,7 @@ source install/setup.bash
 - `depth_min`
 - `depth_max`
 - `depth_registered_to_color`
+- `release_after_lift_delay_s`
 - `depth_topic`
 - `depth_camera_info_topic`
 - `depth_to_color_extrinsics_topic`
@@ -208,6 +209,20 @@ source /opt/ros/humble/setup.bash
 source ~/Orbbec_ws/install/setup.bash
 source ~/agx_arm_ws/install/setup.bash
 source install/setup.bash
+ros2 service call /aruco_grasp_executor/grab_nearest piper_aruco_grasp/srv/GrabNearestAruco "{}"
+```
+
+一键串联：先到观察位，再执行抓取：
+
+```bash
+cd ~/piper_grasp_ws
+source /opt/ros/humble/setup.bash
+source ~/Orbbec_ws/install/setup.bash
+source ~/agx_arm_ws/install/setup.bash
+source install/setup.bash
+
+ros2 service call /aruco_grasp_executor/move_to_observation std_srvs/srv/Trigger "{}"
+sleep 1
 ros2 service call /aruco_grasp_executor/grab_nearest piper_aruco_grasp/srv/GrabNearestAruco "{}"
 ```
 

@@ -26,7 +26,7 @@ aruco_grasp_executor:
 
     # 需要按现场相机视角与桌面位置修改。
     # 格式: [x, y, z, roll, pitch, yaw]
-    observation_pose: [0.2045, 0.0, 0.3169, 0.0, 2.346, 0.0]
+    observation_pose: [0.18453, 0.0, 0.42099, 3.14159, 0.95939, 3.14159]
 
     # 需要按现场桌面与抓取工作区修改。
     workspace_min: [0.10, -0.25, 0.00]
@@ -39,7 +39,8 @@ aruco_grasp_executor:
 
     pregrasp_offset_m: 0.06
     grasp_surface_offset_m: 0.01
-    lift_distance_m: 0.08
+    lift_distance_m: 0.1
+    release_after_lift_delay_s: 3.0
 
     gripper_open_width_m: 0.07
     gripper_close_width_m: 0.00

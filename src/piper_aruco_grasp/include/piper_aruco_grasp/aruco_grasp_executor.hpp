@@ -97,6 +97,7 @@ private:
     double pregrasp_offset_m {0.06};
     double grasp_surface_offset_m {0.01};
     double lift_distance_m {0.08};
+    double release_after_lift_delay_s {3.0};
     double gripper_open_width_m {0.07};
     double gripper_close_width_m {0.0};
     double gripper_force_n {1.5};

@@ -181,6 +181,8 @@ void ArucoGraspExecutor::declare_and_load_parameters()
   this->declare_parameter("pregrasp_offset_m", params_.pregrasp_offset_m);
   this->declare_parameter("grasp_surface_offset_m", params_.grasp_surface_offset_m);
   this->declare_parameter("lift_distance_m", params_.lift_distance_m);
+  this->declare_parameter(
+    "release_after_lift_delay_s", params_.release_after_lift_delay_s);
   this->declare_parameter("gripper_open_width_m", params_.gripper_open_width_m);
   this->declare_parameter("gripper_close_width_m", params_.gripper_close_width_m);
   this->declare_parameter("gripper_force_n", params_.gripper_force_n);
@@ -223,6 +225,8 @@ void ArucoGraspExecutor::declare_and_load_parameters()
   params_.pregrasp_offset_m = this->get_parameter("pregrasp_offset_m").as_double();
   params_.grasp_surface_offset_m = this->get_parameter("grasp_surface_offset_m").as_double();
   params_.lift_distance_m = this->get_parameter("lift_distance_m").as_double();
+  params_.release_after_lift_delay_s =
+    this->get_parameter("release_after_lift_delay_s").as_double();
   params_.gripper_open_width_m = this->get_parameter("gripper_open_width_m").as_double();
   params_.gripper_close_width_m = this->get_parameter("gripper_close_width_m").as_double();
   params_.gripper_force_n = this->get_parameter("gripper_force_n").as_double();
@@ -1026,6 +1030,16 @@ bool ArucoGraspExecutor::execute_grasp_sequence(
   }
   rclcpp::sleep_for(std::chrono::milliseconds(400));
   if (!execute_cartesian_segment(active_pose_result.lift_pose, failure_reason)) {
+    return false;
+  }
+  const auto release_delay = std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::duration<double>(std::max(0.0, params_.release_after_lift_delay_s)));
+  rclcpp::sleep_for(release_delay);
+  std::string release_failure;
+  if (!control_gripper(params_.gripper_open_width_m, params_.gripper_force_n, &release_failure)) {
+    if (failure_reason) {
+      *failure_reason = "failed to release gripper after lift: " + release_failure;
+    }
     return false;
   }
   return true;
