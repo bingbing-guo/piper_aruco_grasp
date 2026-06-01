@@ -112,9 +112,20 @@ private:
     double min_object_height_m {0.015};
     int min_plane_points {80};
     std::string control_joint_topic {"/control/joint_states"};
+    std::string feedback_joint_states_topic {"/feedback/joint_states"};
+    std::string base_scan_joint_command_topic {"/control/move_j"};
     std::string gripper_trajectory_topic {"/gripper_controller/joint_trajectory"};
     std::string feedback_tcp_pose_topic {"/feedback/tcp_pose"};
     std::string feedback_gripper_status_topic {"/feedback/gripper_status"};
+    bool enable_base_scan {false};
+    std::string base_scan_joint_name {"joint1"};
+    double base_scan_min_rad {-0.8};
+    double base_scan_max_rad {0.8};
+    double base_scan_step_rad {0.08};
+    double base_scan_initial_direction {-1.0};
+    double base_scan_command_interval_s {0.35};
+    double base_scan_settle_s {1.5};
+    double base_scan_wait_timeout_s {20.0};
   };
 
   void declare_and_load_parameters();
@@ -133,6 +144,7 @@ private:
   void feedback_tcp_pose_callback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr msg);
   void feedback_gripper_status_callback(
     const agx_arm_msgs::msg::GripperStatus::ConstSharedPtr msg);
+  void feedback_joint_states_callback(const sensor_msgs::msg::JointState::ConstSharedPtr msg);
 
   void move_to_observation(
     const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
@@ -192,6 +204,8 @@ private:
     const Eigen::Isometry3d & target_pose,
     std::string * failure_reason);
   bool control_gripper(double width_m, double force_n, std::string * failure_reason);
+  bool publish_base_scan_command(std::string * failure_reason);
+  void hold_current_arm_joints();
   bool return_home(std::string * failure_reason);
   void update_table_collision_object();
 
@@ -223,6 +237,7 @@ private:
   sensor_msgs::msg::CameraInfo::ConstSharedPtr latest_depth_camera_info_;
   orbbec_camera_msgs::msg::Extrinsics::ConstSharedPtr latest_depth_to_color_extrinsics_;
   geometry_msgs::msg::PoseStamped::ConstSharedPtr latest_feedback_tcp_pose_;
+  sensor_msgs::msg::JointState::ConstSharedPtr latest_feedback_joint_states_;
   agx_arm_msgs::msg::GripperStatus::ConstSharedPtr latest_gripper_status_;
   image_geometry::PinholeCameraModel color_camera_model_;
   image_geometry::PinholeCameraModel depth_camera_model_;
@@ -240,10 +255,13 @@ private:
   rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr depth_camera_info_sub_;
   rclcpp::Subscription<orbbec_camera_msgs::msg::Extrinsics>::SharedPtr depth_to_color_extrinsics_sub_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr feedback_tcp_pose_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr feedback_joint_states_sub_;
   rclcpp::Subscription<agx_arm_msgs::msg::GripperStatus>::SharedPtr feedback_gripper_status_sub_;
   rclcpp::Publisher<msg::ArucoGraspTarget>::SharedPtr target_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr fresh_joint_states_pub_;
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr gripper_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr base_scan_joint_pub_;
   rclcpp::Publisher<trajectory_msgs::msg::JointTrajectory>::SharedPtr gripper_trajectory_pub_;
   rclcpp::Service<srv::GrabNearestAruco>::SharedPtr grab_srv_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr move_to_observation_srv_;
@@ -258,6 +276,12 @@ private:
 
   std::shared_ptr<moveit::planning_interface::MoveGroupInterface> move_group_;
   moveit::planning_interface::PlanningSceneInterface planning_scene_interface_;
+
+  double base_scan_target_rad_ {0.0};
+  double base_scan_direction_ {1.0};
+  bool base_scan_target_initialized_ {false};
+  rclcpp::Time last_base_scan_command_time_ {0, 0, RCL_ROS_TIME};
+  rclcpp::Time last_base_scan_motion_done_time_ {0, 0, RCL_ROS_TIME};
 };
 
 }  // namespace piper_aruco_grasp

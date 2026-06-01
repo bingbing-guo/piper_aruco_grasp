@@ -130,6 +130,8 @@ def _launch_setup(context, *args, **kwargs):
                     _maybe_override_str(context, params, "depth_to_color_extrinsics_topic"),
                     _maybe_override_bool(context, params, "depth_registered_to_color"),
                     _maybe_override_str(context, params, "control_joint_topic"),
+                    _maybe_override_str(context, params, "feedback_joint_states_topic"),
+                    _maybe_override_str(context, params, "base_scan_joint_command_topic"),
                     _maybe_override_str(context, params, "feedback_tcp_pose_topic"),
                     _maybe_override_str(context, params, "feedback_gripper_status_topic"),
                     _maybe_override_str(context, params, "base_frame"),
@@ -147,11 +149,20 @@ def _launch_setup(context, *args, **kwargs):
                     _maybe_override_float(context, params, "depth_max"),
                     _maybe_override_float(context, params, "grasp_surface_offset_m"),
                     _maybe_override_str(context, params, "gripper_trajectory_topic"),
+                    _maybe_override_bool(context, params, "enable_base_scan"),
+                    _maybe_override_str(context, params, "base_scan_joint_name"),
+                    _maybe_override_float(context, params, "base_scan_min_rad"),
+                    _maybe_override_float(context, params, "base_scan_max_rad"),
+                    _maybe_override_float(context, params, "base_scan_step_rad"),
+                    _maybe_override_float(context, params, "base_scan_initial_direction"),
+                    _maybe_override_float(context, params, "base_scan_command_interval_s"),
+                    _maybe_override_float(context, params, "base_scan_settle_s"),
+                    _maybe_override_float(context, params, "base_scan_wait_timeout_s"),
                     params
                 )[-1])({}),
             ],
             remappings=[
-                ("joint_states", "/feedback/joint_states"),
+                ("joint_states", "aruco_grasp_executor/fresh_joint_states"),
             ],
         )
     )
@@ -201,6 +212,12 @@ def generate_launch_description():
             "control_joint_topic",
             default_value=_FROM_FILE),
         DeclareLaunchArgument(
+            "feedback_joint_states_topic",
+            default_value=_FROM_FILE),
+        DeclareLaunchArgument(
+            "base_scan_joint_command_topic",
+            default_value=_FROM_FILE),
+        DeclareLaunchArgument(
             "feedback_tcp_pose_topic",
             default_value=_FROM_FILE),
         DeclareLaunchArgument(
@@ -227,5 +244,14 @@ def generate_launch_description():
         DeclareLaunchArgument("depth_max", default_value=_FROM_FILE),
         DeclareLaunchArgument("grasp_surface_offset_m", default_value=_FROM_FILE),
         DeclareLaunchArgument("gripper_trajectory_topic", default_value=_FROM_FILE),
+        DeclareLaunchArgument("enable_base_scan", default_value=_FROM_FILE),
+        DeclareLaunchArgument("base_scan_joint_name", default_value=_FROM_FILE),
+        DeclareLaunchArgument("base_scan_min_rad", default_value=_FROM_FILE),
+        DeclareLaunchArgument("base_scan_max_rad", default_value=_FROM_FILE),
+        DeclareLaunchArgument("base_scan_step_rad", default_value=_FROM_FILE),
+        DeclareLaunchArgument("base_scan_initial_direction", default_value=_FROM_FILE),
+        DeclareLaunchArgument("base_scan_command_interval_s", default_value=_FROM_FILE),
+        DeclareLaunchArgument("base_scan_settle_s", default_value=_FROM_FILE),
+        DeclareLaunchArgument("base_scan_wait_timeout_s", default_value=_FROM_FILE),
         OpaqueFunction(function=_launch_setup),
     ])

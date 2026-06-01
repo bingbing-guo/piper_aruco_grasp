@@ -15,6 +15,7 @@
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <moveit_msgs/msg/collision_object.hpp>
 #include <moveit_msgs/msg/constraints.hpp>
+#include <moveit_msgs/msg/robot_state.hpp>
 #include <sensor_msgs/image_encodings.hpp>
 #include <shape_msgs/msg/solid_primitive.hpp>
 #include <tf2_eigen/tf2_eigen.hpp>
@@ -199,10 +200,24 @@ void ArucoGraspExecutor::declare_and_load_parameters()
   this->declare_parameter("min_object_height_m", params_.min_object_height_m);
   this->declare_parameter("min_plane_points", params_.min_plane_points);
   this->declare_parameter("control_joint_topic", params_.control_joint_topic);
+  this->declare_parameter("feedback_joint_states_topic", params_.feedback_joint_states_topic);
+  this->declare_parameter(
+    "base_scan_joint_command_topic", params_.base_scan_joint_command_topic);
   this->declare_parameter("gripper_trajectory_topic", params_.gripper_trajectory_topic);
   this->declare_parameter("feedback_tcp_pose_topic", params_.feedback_tcp_pose_topic);
   this->declare_parameter(
     "feedback_gripper_status_topic", params_.feedback_gripper_status_topic);
+  this->declare_parameter("enable_base_scan", params_.enable_base_scan);
+  this->declare_parameter("base_scan_joint_name", params_.base_scan_joint_name);
+  this->declare_parameter("base_scan_min_rad", params_.base_scan_min_rad);
+  this->declare_parameter("base_scan_max_rad", params_.base_scan_max_rad);
+  this->declare_parameter("base_scan_step_rad", params_.base_scan_step_rad);
+  this->declare_parameter(
+    "base_scan_initial_direction", params_.base_scan_initial_direction);
+  this->declare_parameter(
+    "base_scan_command_interval_s", params_.base_scan_command_interval_s);
+  this->declare_parameter("base_scan_settle_s", params_.base_scan_settle_s);
+  this->declare_parameter("base_scan_wait_timeout_s", params_.base_scan_wait_timeout_s);
 
   params_.aruco_dictionary = this->get_parameter("aruco_dictionary").as_string();
   params_.color_topic = this->get_parameter("color_topic").as_string();
@@ -248,12 +263,28 @@ void ArucoGraspExecutor::declare_and_load_parameters()
   params_.min_object_height_m = this->get_parameter("min_object_height_m").as_double();
   params_.min_plane_points = this->get_parameter("min_plane_points").as_int();
   params_.control_joint_topic = this->get_parameter("control_joint_topic").as_string();
+  params_.feedback_joint_states_topic =
+    this->get_parameter("feedback_joint_states_topic").as_string();
+  params_.base_scan_joint_command_topic =
+    this->get_parameter("base_scan_joint_command_topic").as_string();
   params_.gripper_trajectory_topic =
     this->get_parameter("gripper_trajectory_topic").as_string();
   params_.feedback_tcp_pose_topic =
     this->get_parameter("feedback_tcp_pose_topic").as_string();
   params_.feedback_gripper_status_topic =
     this->get_parameter("feedback_gripper_status_topic").as_string();
+  params_.enable_base_scan = this->get_parameter("enable_base_scan").as_bool();
+  params_.base_scan_joint_name = this->get_parameter("base_scan_joint_name").as_string();
+  params_.base_scan_min_rad = this->get_parameter("base_scan_min_rad").as_double();
+  params_.base_scan_max_rad = this->get_parameter("base_scan_max_rad").as_double();
+  params_.base_scan_step_rad = this->get_parameter("base_scan_step_rad").as_double();
+  params_.base_scan_initial_direction =
+    this->get_parameter("base_scan_initial_direction").as_double();
+  params_.base_scan_command_interval_s =
+    this->get_parameter("base_scan_command_interval_s").as_double();
+  params_.base_scan_settle_s = this->get_parameter("base_scan_settle_s").as_double();
+  params_.base_scan_wait_timeout_s =
+    this->get_parameter("base_scan_wait_timeout_s").as_double();
 
   if (params_.aruco_dictionary != "DICT_4X4_50") {
     RCLCPP_WARN(
@@ -288,6 +319,24 @@ void ArucoGraspExecutor::validate_parameters() const
   }
   if (params_.home_pose.size() != 6) {
     throw std::runtime_error("home_pose 必须为 [x,y,z,roll,pitch,yaw]");
+  }
+  if (params_.base_scan_min_rad >= params_.base_scan_max_rad) {
+    throw std::runtime_error("base_scan_min_rad 必须小于 base_scan_max_rad");
+  }
+  if (params_.base_scan_step_rad <= 0.0) {
+    throw std::runtime_error("base_scan_step_rad 必须大于 0");
+  }
+  if (std::abs(params_.base_scan_initial_direction) <= 0.0) {
+    throw std::runtime_error("base_scan_initial_direction 不能为 0");
+  }
+  if (params_.base_scan_command_interval_s <= 0.0) {
+    throw std::runtime_error("base_scan_command_interval_s 必须大于 0");
+  }
+  if (params_.base_scan_settle_s < 0.0) {
+    throw std::runtime_error("base_scan_settle_s 不能小于 0");
+  }
+  if (params_.base_scan_wait_timeout_s <= 0.0) {
+    throw std::runtime_error("base_scan_wait_timeout_s 必须大于 0");
   }
 }
 
@@ -333,6 +382,12 @@ void ArucoGraspExecutor::setup_ros_interfaces()
       &ArucoGraspExecutor::feedback_tcp_pose_callback, this,
       std::placeholders::_1),
     pose_options);
+  feedback_joint_states_sub_ = create_subscription<sensor_msgs::msg::JointState>(
+    params_.feedback_joint_states_topic, rclcpp::QoS(10),
+    std::bind(
+      &ArucoGraspExecutor::feedback_joint_states_callback, this,
+      std::placeholders::_1),
+    pose_options);
   feedback_gripper_status_sub_ = create_subscription<agx_arm_msgs::msg::GripperStatus>(
     params_.feedback_gripper_status_topic, rclcpp::QoS(10),
     std::bind(
@@ -342,7 +397,11 @@ void ArucoGraspExecutor::setup_ros_interfaces()
 
   target_pub_ = create_publisher<msg::ArucoGraspTarget>("~/target", 10);
   marker_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("~/debug_markers", 10);
+  fresh_joint_states_pub_ = create_publisher<sensor_msgs::msg::JointState>(
+    "~/fresh_joint_states", rclcpp::QoS(10));
   gripper_pub_ = create_publisher<sensor_msgs::msg::JointState>(params_.control_joint_topic, 10);
+  base_scan_joint_pub_ =
+    create_publisher<sensor_msgs::msg::JointState>(params_.base_scan_joint_command_topic, 10);
   gripper_trajectory_pub_ =
     create_publisher<trajectory_msgs::msg::JointTrajectory>(
     params_.gripper_trajectory_topic, 10);
@@ -442,6 +501,17 @@ void ArucoGraspExecutor::feedback_tcp_pose_callback(
   latest_feedback_tcp_pose_ = msg;
 }
 
+void ArucoGraspExecutor::feedback_joint_states_callback(
+  const sensor_msgs::msg::JointState::ConstSharedPtr msg)
+{
+  auto fresh_msg = *msg;
+  fresh_msg.header.stamp = now();
+  fresh_joint_states_pub_->publish(fresh_msg);
+
+  std::lock_guard<std::mutex> lock(data_mutex_);
+  latest_feedback_joint_states_ = msg;
+}
+
 void ArucoGraspExecutor::feedback_gripper_status_callback(
   const agx_arm_msgs::msg::GripperStatus::ConstSharedPtr msg)
 {
@@ -478,6 +548,9 @@ void ArucoGraspExecutor::grab_nearest(
     return;
   }
 
+  base_scan_target_initialized_ = false;
+  last_base_scan_command_time_ = rclcpp::Time(0, 0, get_clock()->get_clock_type());
+  last_base_scan_motion_done_time_ = rclcpp::Time(0, 0, get_clock()->get_clock_type());
   auto candidate = wait_for_stable_candidate(&failure_reason);
   if (!candidate) {
     response->message = failure_reason;
@@ -682,7 +755,9 @@ std::optional<DetectedCandidate> ArucoGraspExecutor::select_best_candidate(
 std::optional<DetectedCandidate> ArucoGraspExecutor::wait_for_stable_candidate(
   std::string * failure_reason)
 {
-  const auto deadline = now() + rclcpp::Duration::from_seconds(5.0);
+  const auto wait_timeout_s =
+    params_.enable_base_scan ? params_.base_scan_wait_timeout_s : 5.0;
+  const auto deadline = now() + rclcpp::Duration::from_seconds(wait_timeout_s);
   std::string latest_failure = "no candidate observed";
 
   while (rclcpp::ok() && now() < deadline) {
@@ -695,9 +770,21 @@ std::optional<DetectedCandidate> ArucoGraspExecutor::wait_for_stable_candidate(
       RCLCPP_INFO_THROTTLE(
         get_logger(), *get_clock(), 2000,
         "等待稳定候选中: %s", latest_failure.c_str());
+      if (params_.enable_base_scan) {
+        std::string scan_failure;
+        if (!publish_base_scan_command(&scan_failure)) {
+          latest_failure = latest_failure + "; base scan: " + scan_failure;
+          RCLCPP_WARN_THROTTLE(
+            get_logger(), *get_clock(), 2000,
+            "环视扫描命令未发送: %s", scan_failure.c_str());
+        }
+      }
     }
 
     if (best_candidate) {
+      if (params_.enable_base_scan) {
+        hold_current_arm_joints();
+      }
       auto & history = candidate_history_[best_candidate->marker_id];
       history.push_back({best_candidate->center_base, best_candidate->normal_base});
       while (static_cast<int>(history.size()) > params_.stable_frame_count) {
@@ -798,7 +885,18 @@ std::optional<DetectedCandidate> ArucoGraspExecutor::build_candidate(
   const Eigen::Vector3d workspace_min = vector_from_param(params_.workspace_min, "workspace_min");
   const Eigen::Vector3d workspace_max = vector_from_param(params_.workspace_max, "workspace_max");
   if (!within_workspace(candidate.center_base, workspace_min, workspace_max)) {
-    candidate.reject_reason = "outside workspace";
+    std::ostringstream stream;
+    stream << "outside workspace center=("
+           << candidate.center_base.x() << ", "
+           << candidate.center_base.y() << ", "
+           << candidate.center_base.z() << ") min=("
+           << workspace_min.x() << ", "
+           << workspace_min.y() << ", "
+           << workspace_min.z() << ") max=("
+           << workspace_max.x() << ", "
+           << workspace_max.y() << ", "
+           << workspace_max.z() << ")";
+    candidate.reject_reason = stream.str();
     return candidate;
   }
 
@@ -945,18 +1043,35 @@ std::optional<Eigen::Vector3d> ArucoGraspExecutor::depth_pixel_to_point(
   bool depth_registered_to_color,
   const Eigen::Isometry3d & depth_to_color_transform) const
 {
+  constexpr int kRegisteredSearchRadiusPx = 4;
+  constexpr double kColorProjectionSearchRadiusPx = 8.0;
+
   if (depth_registered_to_color) {
-    const int u = cvRound(pixel.x);
-    const int v = cvRound(pixel.y);
-    const double depth_m = read_depth_meters(depth_image, u, v);
-    if (depth_m < params_.depth_min || depth_m > params_.depth_max) {
-      return std::nullopt;
+    const int center_u = cvRound(pixel.x);
+    const int center_v = cvRound(pixel.y);
+    std::optional<Eigen::Vector3d> best_point;
+    double best_error = std::numeric_limits<double>::max();
+    for (int dv = -kRegisteredSearchRadiusPx; dv <= kRegisteredSearchRadiusPx; ++dv) {
+      for (int du = -kRegisteredSearchRadiusPx; du <= kRegisteredSearchRadiusPx; ++du) {
+        const int u = center_u + du;
+        const int v = center_v + dv;
+        const double depth_m = read_depth_meters(depth_image, u, v);
+        if (depth_m < params_.depth_min || depth_m > params_.depth_max) {
+          continue;
+        }
+        const double error = std::hypot(static_cast<double>(du), static_cast<double>(dv));
+        if (error >= best_error) {
+          continue;
+        }
+        const cv::Point3d color_ray = color_camera_model.projectPixelTo3dRay(cv::Point2d(u, v));
+        best_point = Eigen::Vector3d(
+          color_ray.x * depth_m,
+          color_ray.y * depth_m,
+          color_ray.z * depth_m);
+        best_error = error;
+      }
     }
-    const cv::Point3d color_ray = color_camera_model.projectPixelTo3dRay(cv::Point2d(u, v));
-    return Eigen::Vector3d(
-      color_ray.x * depth_m,
-      color_ray.y * depth_m,
-      color_ray.z * depth_m);
+    return best_point;
   }
 
   std::optional<Eigen::Vector3d> best_point;
@@ -981,7 +1096,7 @@ std::optional<Eigen::Vector3d> ArucoGraspExecutor::depth_pixel_to_point(
       const cv::Point2d color_uv = color_camera_model.project3dToPixel(point_color_cv);
       const double error =
         std::hypot(color_uv.x - static_cast<double>(pixel.x), color_uv.y - static_cast<double>(pixel.y));
-      if (error < 3.0 && error < best_error) {
+      if (error < kColorProjectionSearchRadiusPx && error < best_error) {
         best_error = error;
         best_point = point_color;
       }
@@ -1427,6 +1542,128 @@ bool ArucoGraspExecutor::control_gripper(
     }
   }
   return false;
+}
+
+bool ArucoGraspExecutor::publish_base_scan_command(std::string * failure_reason)
+{
+  const auto current_time = now();
+  if (
+    last_base_scan_command_time_.nanoseconds() != 0 &&
+    (current_time - last_base_scan_command_time_).seconds() <
+    params_.base_scan_command_interval_s)
+  {
+    return true;
+  }
+  if (
+    last_base_scan_motion_done_time_.nanoseconds() != 0 &&
+    (current_time - last_base_scan_motion_done_time_).seconds() < params_.base_scan_settle_s)
+  {
+    return true;
+  }
+
+  sensor_msgs::msg::JointState::ConstSharedPtr feedback;
+  {
+    std::lock_guard<std::mutex> lock(data_mutex_);
+    feedback = latest_feedback_joint_states_;
+  }
+  if (!feedback) {
+    if (failure_reason) {
+      *failure_reason = "waiting for feedback joint states";
+    }
+    return false;
+  }
+
+  const std::vector<std::string> arm_joint_names = {
+    "joint1", "joint2", "joint3", "joint4", "joint5", "joint6"};
+  std::map<std::string, double> feedback_joint_positions;
+  for (size_t i = 0; i < feedback->name.size() && i < feedback->position.size(); ++i) {
+    feedback_joint_positions[feedback->name[i]] = feedback->position[i];
+  }
+
+  std::map<std::string, double> arm_joint_positions;
+  for (const auto & joint_name : arm_joint_names) {
+    const auto joint_position = feedback_joint_positions.find(joint_name);
+    if (joint_position == feedback_joint_positions.end()) {
+      if (failure_reason) {
+        *failure_reason = "feedback missing " + joint_name;
+      }
+      return false;
+    }
+    arm_joint_positions[joint_name] = joint_position->second;
+  }
+
+  if (!base_scan_target_initialized_) {
+    const auto current_joint = arm_joint_positions.find(params_.base_scan_joint_name);
+    if (current_joint == arm_joint_positions.end()) {
+      if (failure_reason) {
+        *failure_reason = "feedback missing scan joint " + params_.base_scan_joint_name;
+      }
+      return false;
+    }
+    base_scan_target_rad_ = std::clamp(
+      current_joint->second,
+      params_.base_scan_min_rad,
+      params_.base_scan_max_rad);
+    base_scan_direction_ = params_.base_scan_initial_direction >= 0.0 ? 1.0 : -1.0;
+    base_scan_target_initialized_ = true;
+  }
+
+  base_scan_target_rad_ += base_scan_direction_ * params_.base_scan_step_rad;
+  if (base_scan_target_rad_ > params_.base_scan_max_rad) {
+    base_scan_target_rad_ = params_.base_scan_max_rad;
+    base_scan_direction_ = -1.0;
+  } else if (base_scan_target_rad_ < params_.base_scan_min_rad) {
+    base_scan_target_rad_ = params_.base_scan_min_rad;
+    base_scan_direction_ = 1.0;
+  }
+
+  auto target_joint_positions = arm_joint_positions;
+  target_joint_positions[params_.base_scan_joint_name] = base_scan_target_rad_;
+
+  move_group_->clearPoseTargets();
+  move_group_->clearPathConstraints();
+  moveit_msgs::msg::RobotState start_state;
+  start_state.joint_state.header.stamp = now();
+  for (const auto & joint_name : arm_joint_names) {
+    start_state.joint_state.name.push_back(joint_name);
+    start_state.joint_state.position.push_back(arm_joint_positions[joint_name]);
+  }
+  move_group_->setStartState(start_state);
+  if (!move_group_->setJointValueTarget(target_joint_positions)) {
+    if (failure_reason) {
+      *failure_reason = "failed to set base scan joint target";
+    }
+    return false;
+  }
+
+  moveit::planning_interface::MoveGroupInterface::Plan plan;
+  const auto plan_result = move_group_->plan(plan);
+  if (plan_result != moveit::core::MoveItErrorCode::SUCCESS) {
+    if (failure_reason) {
+      *failure_reason = "base scan moveit plan failed";
+    }
+    return false;
+  }
+  const auto execute_result = move_group_->execute(plan);
+  if (execute_result != moveit::core::MoveItErrorCode::SUCCESS) {
+    if (failure_reason) {
+      *failure_reason = "base scan moveit execution failed";
+    }
+    return false;
+  }
+  RCLCPP_INFO(
+    get_logger(),
+    "环视扫描已执行: %s=%.3f",
+    params_.base_scan_joint_name.c_str(),
+    base_scan_target_rad_);
+  last_base_scan_command_time_ = current_time;
+  last_base_scan_motion_done_time_ = now();
+  return true;
+}
+
+void ArucoGraspExecutor::hold_current_arm_joints()
+{
+  move_group_->stop();
 }
 
 bool ArucoGraspExecutor::return_home(std::string * failure_reason)

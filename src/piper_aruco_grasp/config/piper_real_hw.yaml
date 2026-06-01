@@ -11,6 +11,8 @@ aruco_grasp_executor:
     depth_to_color_extrinsics_topic: "/camera/depth_to_color"
     depth_registered_to_color: false
     control_joint_topic: "/control/joint_states"
+    feedback_joint_states_topic: "/feedback/joint_states"
+    base_scan_joint_command_topic: "/control/move_j"
     gripper_trajectory_topic: "/gripper_controller/joint_trajectory"
     feedback_tcp_pose_topic: "/feedback/tcp_pose"
     feedback_gripper_status_topic: "/feedback/gripper_status"
@@ -30,8 +32,8 @@ aruco_grasp_executor:
     home_pose: [0.13582245414282748, 0.0, 0.22023985036894841, 0.0, 1.4835124109026596, 0.0]
 
     # 需要按现场桌面与抓取工作区修改。
-    workspace_min: [0.10, -0.25, 0.00]
-    workspace_max: [0.60, 0.25, 0.40]
+    workspace_min: [0.05, -0.45, -0.02]
+    workspace_max: [0.70, 0.45, 0.50]
     table_size: [0.80, 0.80, 0.04]
     table_height: 0.01
 
@@ -40,7 +42,7 @@ aruco_grasp_executor:
 
     pregrasp_offset_m: 0.06
     grasp_surface_offset_m: 0.01
-    lift_distance_m: 0.1
+    lift_distance_m: 0.06
     release_after_lift_delay_s: 3.0
     require_gripper_open_feedback: false
     require_gripper_release_feedback: false
@@ -49,10 +51,20 @@ aruco_grasp_executor:
     gripper_close_width_m: 0.0
     gripper_force_n: 1.50
 
-    max_surface_tilt_deg: 30.0
+    max_surface_tilt_deg: 60.0
     stable_frame_count: 5
     stable_pos_std_m: 0.005
     stable_angle_std_deg: 5.0
+
+    enable_base_scan: true
+    base_scan_joint_name: "joint1"
+    base_scan_min_rad: -1.20
+    base_scan_max_rad: 1.20
+    base_scan_step_rad: 0.3
+    base_scan_initial_direction: -1.0
+    base_scan_command_interval_s: 3.0
+    base_scan_settle_s: 3.0
+    base_scan_wait_timeout_s: 60.0
 
     depth_inward_mask_scale: 0.90
     min_object_height_m: 0.015
