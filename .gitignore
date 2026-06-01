@@ -1,0 +1,38 @@
+# ROS 2 / colcon build outputs
+build/
+install/
+log/
+
+# Local IDE and agent state
+.vscode/
+.codex/
+.agents/
+
+# Python cache and virtual environments
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# CMake and test artifacts
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+test_results/
+
+# Runtime logs and temporary files
+*.log
+*.bag
+*.db3
+*.tmp
+*.swp
+*~
+
+# OS/editor noise
+.DS_Store
+Thumbs.db

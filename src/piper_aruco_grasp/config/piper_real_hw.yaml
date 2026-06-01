@@ -1,0 +1,55 @@
+# Copyright 2026 fkq
+
+aruco_grasp_executor:
+  ros__parameters:
+    aruco_dictionary: "DICT_4X4_50"
+
+    color_topic: "/camera/color/image_raw"
+    color_camera_info_topic: "/camera/color/camera_info"
+    depth_topic: "/camera/depth/image_raw"
+    depth_camera_info_topic: "/camera/depth/camera_info"
+    depth_to_color_extrinsics_topic: "/camera/depth_to_color"
+    depth_registered_to_color: false
+    control_joint_topic: "/control/joint_states"
+    gripper_trajectory_topic: "/gripper_controller/joint_trajectory"
+    feedback_tcp_pose_topic: "/feedback/tcp_pose"
+    feedback_gripper_status_topic: "/feedback/gripper_status"
+
+    handeye_config_path: "/home/fkq/piper_grasp_ws/src/handeye_config.json"
+
+    base_frame: "base_link"
+    flange_frame: "link6"
+    camera_frame: "camera_color_optical_frame"
+    depth_camera_frame: "camera_depth_optical_frame"
+    move_group_name: "arm"
+    ee_link: "tcp_link"
+
+    # 需要按现场相机视角与桌面位置修改。
+    # 格式: [x, y, z, roll, pitch, yaw]
+    observation_pose: [0.2045, 0.0, 0.3169, 0.0, 2.346, 0.0]
+
+    # 需要按现场桌面与抓取工作区修改。
+    workspace_min: [0.10, -0.25, 0.00]
+    workspace_max: [0.60, 0.25, 0.40]
+    table_size: [0.80, 0.80, 0.04]
+    table_height: 0.01
+
+    depth_min: 0.08
+    depth_max: 1.20
+
+    pregrasp_offset_m: 0.06
+    grasp_surface_offset_m: 0.01
+    lift_distance_m: 0.08
+
+    gripper_open_width_m: 0.07
+    gripper_close_width_m: 0.00
+    gripper_force_n: 1.50
+
+    max_surface_tilt_deg: 30.0
+    stable_frame_count: 5
+    stable_pos_std_m: 0.005
+    stable_angle_std_deg: 5.0
+
+    depth_inward_mask_scale: 0.90
+    min_object_height_m: 0.015
+    min_plane_points: 80
