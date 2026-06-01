@@ -17,7 +17,7 @@ aruco_grasp_executor:
     feedback_tcp_pose_topic: "/feedback/tcp_pose"
     feedback_gripper_status_topic: "/feedback/gripper_status"
 
-    handeye_config_path: "/home/fkq/piper_grasp_ws/src/handeye_config.json"
+    handeye_config_path: "$(find-pkg-share piper_aruco_grasp)/config/handeye_config.example.json"
 
     base_frame: "base_link"
     flange_frame: "link6"

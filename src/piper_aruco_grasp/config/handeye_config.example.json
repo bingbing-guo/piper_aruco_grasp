@@ -1,0 +1,26 @@
+{
+  "method": "replace_with_your_handeye_calibration",
+  "parent_frame": "tcp",
+  "child_frame": "camera_color_optical_frame",
+  "transform": {
+    "translation_m": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "rpy_rad": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "metadata": {
+    "note": "Copy this file to handeye_config.json and replace the transform with your own calibration result."
+  }
+}
